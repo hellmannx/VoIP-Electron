@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>VoIP SRTP · P2P Encrypted Voice</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot" id="engineDot"></div>
+        <div>
+          <h1>VoIP SRTP</h1>
+          <span class="subtitle" id="platformBadge">C Engine · Opus · RFC 3550 RTP · RFC 3711 SRTP</span>
+        </div>
+      </div>
+
+      <div class="topbar-badges">
+        <div class="pill" id="natBadge" title="NAT-mapped public endpoint from UDP Hole-Punching Server">
+          NAT: <strong id="pubEndpointText">Not probed</strong>
+        </div>
+        <div class="pill" id="regBadge">
+          Status: <strong id="regStatusText">Disconnected</strong>
+        </div>
+        <button id="toggleServerBtn" class="btn btn-secondary btn-sm">Start Local Server</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar">
+        <section class="card">
+          <h2>Signaling &amp; Hole-Punching Server</h2>
+          <div class="form-grid">
+            <label>
+              <span>Server Host / IP</span>
+              <input id="serverHost" type="text" value="127.0.0.1" placeholder="e.g. 127.0.0.1">
+            </label>
+            <div class="row-2">
+              <label>
+                <span>UDP Punch Port</span>
+                <input id="udpPort" type="number" value="10000" min="1" max="65535">
+              </label>
+              <label>
+                <span>TCP Sig Port</span>
+                <input id="sigPort" type="number" value="10001" min="1" max="65535">
+              </label>
+            </div>
+            <label>
+              <span>Peer ID (Username)</span>
+              <input id="peerIdInput" type="text" value="alice" placeholder="alphanumeric, _ or -">
+            </label>
+          </div>
+          <div class="btn-row">
+            <button id="connectBtn" class="btn btn-primary">Connect &amp; Register</button>
+            <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Online Peers</h2>
+            <span class="count-badge" id="peerCount">0</span>
+          </div>
+          <div class="dial-row">
+            <input id="manualPeerInput" type="text" placeholder="Enter Peer ID to call...">
+            <button id="manualCallBtn" class="btn btn-primary btn-sm" disabled>Call</button>
+          </div>
+          <ul id="peersList" class="peers-list">
+            <li class="peers-empty">Connect to view online peers</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>Audio &amp; Opus Codec</h2>
+          <div class="form-grid">
+            <label>
+              <span>Audio Device (<span id="backendName">auto</span>)</span>
+              <select id="audioDeviceSelect"></select>
+            </label>
+            <label>
+              <span>Opus Bitrate</span>
+              <select id="bitrateSelect">
+                <option value="16000">16 kbps (Low Bandwidth)</option>
+                <option value="24000">24 kbps (Voice Standard)</option>
+                <option value="32000" selected>32 kbps (HD Voice)</option>
+                <option value="48000">48 kbps (Wideband)</option>
+                <option value="64000">64 kbps (Studio)</option>
+              </select>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button id="muteBtn" class="btn btn-secondary">Mute Mic</button>
+            <button id="deafenBtn" class="btn btn-secondary">Deafen</button>
+          </div>
+        </section>
+      </aside>
+
+      <section class="stage">
+        <div class="card call-hero" id="callHero">
+          <div class="call-hero-left">
+            <span class="state-chip" id="callStateChip">IDLE</span>
+            <h2 id="callPeerTitle">Ready for Encrypted P2P Call</h2>
+            <p id="callSubtext">Register with the signaling server to discover your NAT endpoint and call a peer.</p>
+          </div>
+          <div class="call-hero-right">
+            <div class="call-timer" id="callTimer">00:00</div>
+            <div class="call-actions" id="callActions">
+              <button id="hangupBtn" class="btn btn-danger hidden">Hang Up</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="incomingBanner" class="card incoming-banner hidden">
+          <div>
+            <span class="state-chip ringing">INCOMING CALL</span>
+            <h3>Call from <strong id="incomingFrom">peer</strong></h3>
+            <p id="incomingEndpoint">NAT Endpoint: 0.0.0.0:0 · X25519 + SRTP Ready</p>
+          </div>
+          <div class="btn-row">
+            <button id="acceptBtn" class="btn btn-success">Accept</button>
+            <button id="rejectBtn" class="btn btn-danger">Decline</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <section class="card">
+            <div class="card-head">
+              <h2>SRTP Security &amp; Key Exchange</h2>
+              <span class="sas-pill" id="sasBadge" title="Short Authentication String (compare verbally with peer)">SAS: —</span>
+            </div>
+            <dl class="kv-list">
+              <div><dt>Cipher Suite</dt><dd id="secCipher">SRTP_AES128_CM_HMAC_SHA1_80</dd></div>
+              <div><dt>Key Exchange</dt><dd id="secKex">X25519 ECDH + HKDF-SHA256</dd></div>
+              <div><dt>Local / Peer SSRC</dt><dd id="secSsrc">— / —</dd></div>
+              <div><dt>TX / RX ROC</dt><dd id="secRoc">0 / 0</dd></div>
+              <div><dt>Auth Verified Pkts</dt><dd id="secAuthOk">0 TX / 0 RX</dd></div>
+              <div><dt>Auth Fail / Replay Drop</dt><dd id="secDrops">0 / 0</dd></div>
+            </dl>
+          </section>
+
+          <section class="card">
+            <h2>Live Audio &amp; RTP Telemetry</h2>
+            <div class="meters">
+              <div class="meter-row">
+                <span>Mic Input</span>
+                <div class="meter-track"><div class="meter-fill" id="micMeter"></div></div>
+              </div>
+              <div class="meter-row">
+                <span>Speaker Output</span>
+                <div class="meter-track"><div class="meter-fill spk" id="spkMeter"></div></div>
+              </div>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-box"><span>RTT</span><strong id="statRtt">— ms</strong></div>
+              <div class="stat-box"><span>Jitter</span><strong id="statJitter">— ms</strong></div>
+              <div class="stat-box"><span>TX / RX Rate</span><strong id="statBitrate">0 / 0 kbps</strong></div>
+              <div class="stat-box"><span>Pkts / Loss</span><strong id="statPkts">0 / 0 (0)</strong></div>
+            </div>
+          </section>
+        </div>
+
+        <section class="card log-card">
+          <div class="card-head">
+            <h2>Signaling, Hole-Punching &amp; Engine Log</h2>
+            <button id="clearLogBtn" class="btn btn-secondary btn-sm">Clear</button>
+          </div>
+          <div id="logBox" class="log-box"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
